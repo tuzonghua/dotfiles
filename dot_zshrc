@@ -1,0 +1,303 @@
+# Startup order: ~/.zshenv (all shells) -> /etc/zprofile and ~/.zprofile
+# (login shells) -> ~/.zshrc (interactive shells)
+#
+# Keep personal settings here. The other files contain installer-managed setup:
+#   ~/.zshenv:   rustup adds ~/.cargo/bin; macOS path_helper moves it after system dirs.
+#   ~/.zprofile: Homebrew sets HOMEBREW_* and adds bin, sbin and site-functions.
+#                ~/src/path_helper orders PATH: ~/Library/Paths/paths.d first,
+#                then /etc/paths.d and /etc/paths, then the remaining entries.
+#                Use ~/Library/Paths/paths.d to put a login PATH entry before macOS defaults.
+# JetBrains Toolbox and Coursier may restore their PATH or JAVA_HOME lines in
+# ~/.zprofile. Remove those duplicates; this file handles both for interactive shells.
+#
+# Profile with: hyperfine -N -w 3 'zsh -ic exit'
+# Run from ~/src too: the Keychain lookup adds ~25 ms there.
+
+# Plugin manager bootstrap -----------------------------------------------------
+ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
+[ ! -d $ZINIT_HOME ] && mkdir -p "$(dirname $ZINIT_HOME)"
+[ ! -d $ZINIT_HOME/.git ] && git clone https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME"
+source "${ZINIT_HOME}/zinit.zsh"
+
+# Shell defaults and PATH ------------------------------------------------------
+export EDITOR="subl -n -w"
+export CLICOLOR=1
+export LSCOLORS=Hxgxfxfxcxdxdxhbadbxbx
+export BUN_INSTALL="$HOME/.bun"
+export GOPATH="$HOME/go"
+# Coursier's JDK
+export JAVA_HOME="$HOME/Library/Caches/Coursier/arc/https/cdn.azul.com/zulu/bin/zulu21.48.15-ca-jdk21.0.10-macosx_aarch64.tar.gz/zulu21.48.15-ca-jdk21.0.10-macosx_aarch64"
+
+# Interactive options and open-file limit
+setopt COMBINING_CHARS hist_ignore_all_dups hist_ignore_space inc_append_history share_history
+ulimit -n 2048
+
+# Prepend personal bins; append Coursier. The SDK and tool activations below
+# can add their own entries. Deduplicate PATH and fpath, keeping the first entry.
+typeset -U path fpath
+path=(
+  "$HOME/.local/bin"
+  "$HOME/bin"
+  "$BUN_INSTALL/bin"
+  "$GOPATH/bin"
+  "$HOME/Library/Application Support/JetBrains/Toolbox/scripts"
+  "/Applications/Sublime Text.app/Contents/SharedSupport/bin"
+  $path
+  "$HOME/Library/Application Support/Coursier/bin"
+)
+
+# Google Cloud SDK PATH (its completions load after compinit)
+if [[ -f "$HOME/Downloads/google-cloud-sdk/path.zsh.inc" ]]; then
+  source "$HOME/Downloads/google-cloud-sdk/path.zsh.inc"
+fi
+
+# Oh My Zsh libraries and plugins ----------------------------------------------
+# Update with: zinit update --all
+# Use snippets for standalone libraries and plugins.
+ZSH_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/oh-my-zsh"
+[[ -d "$ZSH_CACHE_DIR/completions" ]] || mkdir -p "$ZSH_CACHE_DIR/completions"
+zinit snippet OMZL::functions.zsh
+zinit snippet OMZL::clipboard.zsh
+zinit snippet OMZL::git.zsh
+zinit snippet OMZL::history.zsh
+zinit snippet OMZL::key-bindings.zsh
+zinit snippet OMZL::directories.zsh
+zinit snippet OMZL::completion.zsh
+zinit snippet OMZL::theme-and-appearance.zsh
+zinit snippet OMZL::async_prompt.zsh
+
+# eza styles must be set before loading the plugin.
+zstyle ':omz:plugins:eza' 'dirs-first' yes
+zstyle ':omz:plugins:eza' 'git-status' yes
+zstyle ':omz:plugins:eza' 'header' yes
+zstyle ':omz:plugins:eza' 'icons' yes
+
+# fzf-tab styles must be set before loading the plugin.
+# Preserve Git's branch order when completing git checkout.
+zstyle ':completion:*:git-checkout:*' sort false
+# Group descriptions by label; fzf-tab ignores formats with color escapes.
+zstyle ':completion:*:descriptions' format '[%d]'
+# Use LS_COLORS for filenames.
+zstyle ':completion:*' list-colors ${(s.:.)LS_COLORS}
+# Disable the built-in menu so fzf-tab can capture the unambiguous prefix.
+zstyle ':completion:*' menu no
+# Preview directories when completing cd.
+zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always $realpath'
+# fzf-tab does not read FZF_DEFAULT_OPTS by default.
+zstyle ':fzf-tab:*' fzf-flags --color=fg:1,fg+:2 --bind=tab:accept
+zstyle ':fzf-tab:*' switch-group '<' '>'
+
+zinit snippet OMZP::git
+zinit snippet OMZP::poetry
+zinit snippet OMZP::battery
+zinit snippet OMZP::brew
+zinit snippet OMZP::direnv
+zinit snippet OMZP::eza
+
+# Use the full checkout for the macOS plugin's sibling resources.
+zinit ice depth"1" nocompletions pick"plugins/macos/macos.plugin.zsh"
+zinit light ohmyzsh/ohmyzsh
+
+# Completion initialization ----------------------------------------------------
+# The macOS plugin ships a separate _security completion. A single-file
+# OMZP:: snippet does not fetch separate _* files with #compdef headers.
+# Add a plugin directory to fpath only if the plugin does not register them.
+fpath=(
+  "${ZINIT[PLUGINS_DIR]}/ohmyzsh---ohmyzsh/plugins/macos"
+  "$HOME/.zsh/completions"
+  "$HOME/.docker/completions"
+  "$ZSH_CACHE_DIR/completions"
+  $fpath
+)
+autoload -Uz compinit
+# Full check (compaudit and fpath rescan) at most once a day; otherwise reuse the dump.
+# After adding a completion, rebuild now with:
+#   rm -f "${XDG_CACHE_HOME:-$HOME/.cache}"/zsh-compdump-*; exec zsh
+_zcompdump="${XDG_CACHE_HOME:-$HOME/.cache}/zsh-compdump-$ZSH_VERSION"
+_zcompdump_fresh=( "$_zcompdump"(N.mh-24) )
+if (( $#_zcompdump_fresh )); then
+  compinit -C -d "$_zcompdump"
+else
+  compinit -i -d "$_zcompdump" && touch "$_zcompdump"
+fi
+unset _zcompdump _zcompdump_fresh
+zinit cdreplay -q
+autoload -Uz _zinit
+compdef _zinit zinit
+
+# Key bindings and deferred plugins --------------------------------------------
+# Keep Ctrl-Q available for terminal flow control.
+bindkey -M emacs '^[q' push-line-or-edit
+
+# Load just the file picker under Ctrl-X Ctrl-T; Atuin owns Ctrl-R and Ctrl-T.
+if (( $+commands[fzf] )) && [[ -r /opt/homebrew/opt/fzf/shell/key-bindings.zsh ]]; then
+  FZF_ALT_C_COMMAND= FZF_CTRL_R_COMMAND= FZF_CTRL_T_COMMAND= \
+    source /opt/homebrew/opt/fzf/shell/key-bindings.zsh
+  zle -N fzf-file-widget
+  bindkey -M emacs '^X^T' fzf-file-widget
+fi
+
+# fzf-tab: after compinit, before widget-wrapping plugins
+zinit light Aloxaf/fzf-tab
+# Turbo: load after the first prompt, in this order; syntax-highlighting must be last.
+zinit wait lucid light-mode atload"_zsh_autosuggest_start" for zsh-users/zsh-autosuggestions
+zinit wait lucid light-mode for zsh-users/zsh-syntax-highlighting
+
+# Command-specific completions -------------------------------------------------
+# These scripts need compinit to have run.
+if [[ -f "$HOME/Downloads/google-cloud-sdk/completion.zsh.inc" ]]; then
+  source "$HOME/Downloads/google-cloud-sdk/completion.zsh.inc"
+fi
+if [[ -f "$HOME/src/airflow/dev/breeze/autocomplete/breeze-complete-zsh.sh" ]]; then
+  source "$HOME/src/airflow/dev/breeze/autocomplete/breeze-complete-zsh.sh"
+fi
+if [[ -s "$BUN_INSTALL/_bun" ]]; then
+  source "$BUN_INSTALL/_bun"
+fi
+
+# Cache maintenance: build once, then refresh after tool upgrades.
+#   zsh -fic 'source ~/.zshrc; refresh_command_completions'
+# Missing completion caches are skipped; missing Starship or zoxide init
+# caches fall back to running the tool.
+refresh_command_completions() (
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/zsh-command-completions"
+  local tmp
+
+  mkdir -p "$cache" || return
+  tmp=$(mktemp -d "$cache/.refresh.XXXXXX") || return
+  trap 'rm -rf -- "$tmp"' EXIT
+
+  omp completions zsh > "$tmp/omp.zsh" &&
+    fnm completions --shell zsh > "$tmp/fnm.zsh" &&
+    atuin gen-completions --shell zsh > "$tmp/atuin.zsh" &&
+    starship init zsh --print-full-init > "$tmp/starship.zsh" &&
+    zoxide init --cmd j zsh > "$tmp/zoxide.zsh" ||
+    return
+
+  mv "$tmp/"*.zsh "$cache/"
+)
+
+# Load cached completions only for installed commands.
+_command_completions="${XDG_CACHE_HOME:-$HOME/.cache}/zsh-command-completions"
+(( $+commands[omp] )) && [[ -r "$_command_completions/omp.zsh" ]] &&
+  source "$_command_completions/omp.zsh"
+(( $+commands[fnm] )) && [[ -r "$_command_completions/fnm.zsh" ]] &&
+  source "$_command_completions/fnm.zsh"
+(( $+commands[atuin] )) && [[ -r "$_command_completions/atuin.zsh" ]] &&
+  source "$_command_completions/atuin.zsh"
+
+# Tool activation --------------------------------------------------------------
+(( $+commands[mise] )) && eval "$(mise activate zsh)"
+# Starship and zoxide init output only changes on upgrades; prefer the cache.
+if [[ -r "$_command_completions/starship.zsh" ]]; then
+  source "$_command_completions/starship.zsh"
+elif (( $+commands[starship] )); then
+  eval "$(starship init zsh)"
+fi
+if [[ -r "$_command_completions/zoxide.zsh" ]]; then
+  source "$_command_completions/zoxide.zsh"
+elif (( $+commands[zoxide] )); then
+  eval "$(zoxide init --cmd j zsh)"
+fi
+(( $+commands[fnm] )) && eval "$(fnm env --use-on-cd --shell zsh --version-file-strategy=recursive)"
+unset _command_completions
+
+# Homebrew update interval
+export HOMEBREW_AUTO_UPDATE_SECS="86400"
+
+# History storage (OMZL::history.zsh sets the options) ---------------------------
+HISTFILE=$HOME/.zhistory
+HISTSIZE=32768
+SAVEHIST="${HISTSIZE}"
+
+# Personal shell helpers -------------------------------------------------------
+alias zshconfig='subl ~/.zshrc'
+alias path-list='print -rl -- "${path[@]}"'
+
+# Tool updates
+# Install newest Node 24 and 26, default to 26, uninstall every other version.
+# Defined before _update_all so the alias expands inside it.
+alias fnm-update='fnm install 24 && fnm install 26 && fnm default 26 &&
+  keep=$(fnm ls | awk "{print \$2}" | grep -xE "v(24|26)\.[0-9]+\.[0-9]+" | sort -V | awk -F. "{k[\$1]=\$0} END{for (m in k) print k[m]}") &&
+  fnm ls | awk "{print \$2}" | grep "^v" | grep -vxF "$keep" | xargs -n1 fnm uninstall'
+
+# Each update step runs even if an earlier one fails.
+_update_all() (
+  cd ~ || return  # keep project mise configs out of the global upgrade
+  local b
+  print -P '%B==> homebrew%b';    brew update; brew upgrade --g -y; brew autoremove; brew cleanup --prune=all
+  print -P '%B==> mise%b';        mise self-update -y; mise upgrade --prune --yes; mise prune -y
+  print -P '%B==> uv tools%b';    uv tool upgrade --all  # not `uv python upgrade`: project venvs in ~/src use uv's 3.13
+  print -P '%B==> pipx%b';        pipx upgrade-all
+  print -P '%B==> rustup%b';      rustup update
+  print -P '%B==> cargo%b';       cargo install --list | awk '/^[^ ]/{print $1}' | xargs cargo binstall -y
+  print -P '%B==> go%b'
+  for b in $GOPATH/bin/*(N); do
+    go install "$(go version -m "$b" | awk '$1=="path"{print $2; exit}')@latest"
+  done
+  print -P '%B==> bun / omp%b';   bun upgrade; omp update
+  print -P '%B==> gh ext%b';      gh extension upgrade --all
+  print -P '%B==> gcloud%b';      ~/Downloads/google-cloud-sdk/bin/gcloud components update --quiet
+  print -P '%B==> claude%b';      claude update
+  print -P '%B==> tuicr%b';       tuicr update
+  print -P '%B==> atuin%b';       atuin update
+  print -P '%B==> fnm/node%b';    fnm-update
+  print -P '%B==> npm%b';         npm install -g npm@latest
+  print -P '%B==> chezmoi%b';         chezmoi upgrade
+  print -P '%B==> skills-manager%b';
+  local skills_log="$HOME/.skills-manager/update-all.log"
+  ~/.skills-manager/bin/skills-manager-cli --json skills check --all |
+    jq -r '.[] | select(.update_status == "update_available") | .skill_id' |
+    xargs -r -n1 ~/.skills-manager/bin/skills-manager-cli --json skills update >"$skills_log"  # last run's reports; errors stay on stderr
+  if grep -q held_back_removals "$skills_log"; then
+    print -P '%F{yellow}skills held back; see ~/.skills-manager/update-all.log%f' >&2
+  fi
+  jq -r '.[] | select(.refreshed == true) | "Updated skill: \(.name)"' "$skills_log"
+)
+alias update-all="_update_all; print -P '%B==> zinit%b'; zinit self-update; zinit update --all --parallel"
+
+# Colorized man pages
+man() {
+  env \
+    LESS_TERMCAP_mb=$'\e[1;31m' \
+    LESS_TERMCAP_md=$'\e[1;31m' \
+    LESS_TERMCAP_me=$'\e[0m' \
+    LESS_TERMCAP_se=$'\e[0m' \
+    LESS_TERMCAP_so=$'\e[1;44;33m' \
+    LESS_TERMCAP_ue=$'\e[0m' \
+    LESS_TERMCAP_us=$'\e[1;32m' \
+    man "$@"
+}
+
+# Directory-scoped credentials -------------------------------------------------
+# Keep the Anthropic key scoped to ~/src and its descendants.
+autoload -Uz add-zsh-hook
+typeset -g _anthropic_key_scope_active=0
+# Refresh a rotated key with: _anthropic_key_scope_active=0; load_api_key
+load_api_key() {
+  if [[ "$PWD" == "$HOME/src" || "$PWD" == "$HOME/src/"* ]]; then
+    if (( ! _anthropic_key_scope_active )); then
+      local api_key
+      api_key="$(security find-generic-password \
+        -a "$USER" -s anthropic-api-key -w 2>/dev/null)" || return
+      [[ -n "$api_key" ]] || return 1
+      export ANTHROPIC_API_KEY="$api_key"
+      _anthropic_key_scope_active=1
+    fi
+  else
+    unset ANTHROPIC_API_KEY
+    _anthropic_key_scope_active=0
+  fi
+}
+add-zsh-hook chpwd load_api_key
+load_api_key
+
+# Atuin history integration ----------------------------------------------------
+# Load after the other key bindings and history settings.
+if [[ -f "$HOME/.atuin/bin/env" ]]; then
+  source "$HOME/.atuin/bin/env"
+fi
+eval "$(atuin init zsh --disable-ai)"
+
+# Re-source the Bun completion after Atuin to preserve registration order.
+[ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"

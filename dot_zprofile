@@ -1,0 +1,8 @@
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# path_helper: ~/Library/Paths, then /etc/paths.d, then /etc/paths; the current PATH is appended without duplicates.
+# Needs the ~/src/path_helper checkout; if it fails or is missing, PATH is left unchanged.
+if [ -x /opt/homebrew/bin/ruby ] && [ -x "$HOME/src/path_helper/exe/path_helper" ]; then
+  _p=$(/opt/homebrew/bin/ruby "$HOME/src/path_helper/exe/path_helper" -p "$PATH") && [ -n "$_p" ] && export PATH="$_p"
+  unset _p
+fi

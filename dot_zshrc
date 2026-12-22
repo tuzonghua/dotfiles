@@ -243,7 +243,7 @@ _update_all() (
   print -P '%B==> atuin%b';       atuin update
   print -P '%B==> fnm/node%b';    fnm-update
   print -P '%B==> npm%b';         npm install -g npm@latest
-  print -P '%B==> chezmoi%b';         chezmoi upgrade
+  print -P '%B==> chezmoi%b';     chezmoi upgrade
   print -P '%B==> skills-manager%b';
   local skills_log="$HOME/.skills-manager/update-all.log"
   ~/.skills-manager/bin/skills-manager-cli --json skills check --all |
